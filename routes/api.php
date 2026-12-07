@@ -10,6 +10,8 @@ use App\Http\Controllers\Api\V1\StorefrontController;
 use App\Http\Controllers\Api\V1\ClickTrackingController;
 use App\Http\Controllers\Api\V1\ChapterController;
 use App\Http\Controllers\Api\V1\AdminChapterController;
+use App\Http\Controllers\Api\V1\AdminChapterActivityController;
+use App\Http\Controllers\Api\V1\MyChapterController;
 
 Route::prefix('v1')->group(function () {
     // Authentication
@@ -47,7 +49,21 @@ Route::prefix('v1')->group(function () {
             Route::get('/chapters/{id}/members', [AdminChapterController::class, 'members']);
             Route::delete('/chapters/{chapterId}/members/{memberId}', [AdminChapterController::class, 'destroyMember']);
             Route::get('/chapter-members/recent', [AdminChapterController::class, 'recentMembers']);
+
+            // Chapter activity: meetings, roll call and referrals
+            Route::get('/chapters/{id}/activity', [AdminChapterActivityController::class, 'show']);
+            Route::post('/chapters/{id}/meetings', [AdminChapterActivityController::class, 'saveMeeting']);
+            Route::get('/chapters/{id}/meetings/{meetingId}', [AdminChapterActivityController::class, 'meeting']);
+            Route::delete('/chapters/{id}/meetings/{meetingId}', [AdminChapterActivityController::class, 'destroyMeeting']);
+            Route::post('/chapters/{id}/referrals', [AdminChapterActivityController::class, 'storeReferral']);
+            Route::patch('/chapters/{id}/referrals/{referralId}', [AdminChapterActivityController::class, 'updateReferral']);
+            Route::delete('/chapters/{id}/referrals/{referralId}', [AdminChapterActivityController::class, 'destroyReferral']);
         });
+
+        // My chapter seats (any signed-in user whose phone joined a chapter)
+        Route::get('/my/chapters', [MyChapterController::class, 'index']);
+        Route::post('/my/chapters/{chapterId}/referrals', [MyChapterController::class, 'storeReferral'])->middleware('throttle:30,1');
+        Route::patch('/my/referrals/{referralId}', [MyChapterController::class, 'updateReferral']);
 
         // Leader Role Protected Endpoints
         Route::middleware('role:leader')->prefix('leader')->group(function () {

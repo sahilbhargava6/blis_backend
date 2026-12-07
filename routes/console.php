@@ -80,6 +80,43 @@ Artisan::command('blis:demo-chapters {--remove : Delete the demo chapters and th
             );
             $added++;
         }
+
+        // Six weeks of meetings and some referrals, only the first time round.
+        $seats = $chapter->members()->orderBy('id')->get()->values();
+        if ($seats->count() < 2 || $chapter->meetings()->exists()) {
+            continue;
+        }
+        // Demo members "joined" before the first demo meeting.
+        $chapter->members()->update(['created_at' => now()->subWeeks(8)]);
+        for ($w = 1; $w <= 6; $w++) {
+            $meeting = $chapter->meetings()->create(['held_on' => now()->subWeeks($w)->toDateString()]);
+            foreach ($seats as $s => $seat) {
+                $roll = ($s * 7 + $w * 3 + $i) % 23;
+                $status = $roll < 2 ? 'absent' : ($roll === 2 ? 'late' : ($roll === 3 ? 'substitute' : 'present'));
+                $meeting->attendances()->create(['chapter_member_id' => $seat->id, 'status' => $status]);
+            }
+        }
+        $contacts = ['Mr Shah', 'Mrs Rao', 'Dr Menon', 'Ms Kapoor', 'Mr Fernandes', 'Mrs Bose', 'Mr Khan', 'Ms Pillai'];
+        $howMany = intdiv($seats->count(), 2) + 1;
+        for ($r = 0; $r < $howMany; $r++) {
+            $status = ['won', 'open', 'won', 'lost', 'open'][$r % 5];
+            $from = $seats[$r % $seats->count()];
+            $to = $seats[($r * 3 + 1) % $seats->count()];
+            if ($to->id === $from->id) {
+                $to = $seats[($r + 1) % $seats->count()];
+            }
+            $givenAt = now()->subDays(4 + $r * 4);
+            $referral = $chapter->referrals()->create([
+                'from_member_id' => $from->id,
+                'to_member_id' => $to->id,
+                'contact_name' => $contacts[($r + $i) % count($contacts)],
+                'details' => 'Looking for '.strtolower($to->business_type).' help.',
+                'status' => $status,
+                'business_value' => $status === 'won' ? 5000 * (($r * 7 + $i) % 15 + 1) : null,
+                'closed_at' => $status === 'open' ? null : $givenAt->copy()->addDays(3),
+            ]);
+            $referral->forceFill(['created_at' => $givenAt, 'updated_at' => $givenAt])->save();
+        }
     }
 
     $this->info("Demo data ready: {$created} new chapters, {$added} new members.");

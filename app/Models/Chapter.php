@@ -37,6 +37,16 @@ class Chapter extends Model
         return $this->hasMany(ChapterMember::class);
     }
 
+    public function meetings(): HasMany
+    {
+        return $this->hasMany(ChapterMeeting::class);
+    }
+
+    public function referrals(): HasMany
+    {
+        return $this->hasMany(ChapterReferral::class);
+    }
+
     /**
      * Public view of the chapter with its seat counts (no member details).
      */
