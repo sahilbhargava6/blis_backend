@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\V1\LeaderController;
 use App\Http\Controllers\Api\V1\MemberController;
 use App\Http\Controllers\Api\V1\StorefrontController;
 use App\Http\Controllers\Api\V1\ClickTrackingController;
+use App\Http\Controllers\Api\V1\ChapterController;
+use App\Http\Controllers\Api\V1\AdminChapterController;
 
 Route::prefix('v1')->group(function () {
     // Authentication
@@ -23,6 +25,10 @@ Route::prefix('v1')->group(function () {
     // Public O2O Storefront
     Route::get('/store/{store_slug}', [StorefrontController::class, 'showPublicStorefront']);
 
+    // Public Chapters (join form)
+    Route::get('/chapters', [ChapterController::class, 'index']);
+    Route::post('/chapters/{id}/join', [ChapterController::class, 'join'])->middleware('throttle:10,1');
+
     // Protected API Endpoints (Requires Sanctum Token)
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -34,6 +40,13 @@ Route::prefix('v1')->group(function () {
             Route::put('/campaigns/{id}', [AdminController::class, 'updateCampaign']);
             Route::post('/users/assign-group', [AdminController::class, 'assignGroup']);
             Route::post('/payouts', [AdminController::class, 'approveBulkPayouts']);
+
+            // Chapters
+            Route::get('/chapters', [AdminChapterController::class, 'index']);
+            Route::post('/chapters', [AdminChapterController::class, 'store']);
+            Route::get('/chapters/{id}/members', [AdminChapterController::class, 'members']);
+            Route::delete('/chapters/{chapterId}/members/{memberId}', [AdminChapterController::class, 'destroyMember']);
+            Route::get('/chapter-members/recent', [AdminChapterController::class, 'recentMembers']);
         });
 
         // Leader Role Protected Endpoints

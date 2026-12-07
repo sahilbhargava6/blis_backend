@@ -51,7 +51,6 @@ class AuthController extends Controller
             'phone' => 'required|string',
             'otp' => 'required|string',
             'name' => 'nullable|string', // required for first-time registration
-            'role' => 'nullable|string|in:admin,leader,member',
         ]);
 
         if ($validator->fails()) {
@@ -74,13 +73,12 @@ class AuthController extends Controller
         $user = User::where('phone', $phone)->first();
 
         if (!$user) {
-            $role = $request->input('role', 'member');
-            
-            // Create user
+            // New sign-ups are always members. Admins are promoted with `php artisan blis:make-admin`,
+            // never by a value the client sends.
             $user = User::create([
                 'name' => $request->input('name', 'User_' . Str::random(5)),
                 'phone' => $phone,
-                'role' => $role,
+                'role' => 'member',
             ]);
 
             // Initialize Wallet

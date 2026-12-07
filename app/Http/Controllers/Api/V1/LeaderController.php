@@ -105,7 +105,7 @@ class LeaderController extends Controller
                         'pending_balance' => $member->wallet->pending_balance ?? 0
                     ]
                 ];
-            ]);
+            });
 
         return response()->json([
             'group_name' => $group->name,
