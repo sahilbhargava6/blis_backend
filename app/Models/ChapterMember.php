@@ -15,7 +15,23 @@ class ChapterMember extends Model
         'age',
         'business_name',
         'business_type',
+        'leadership_role',
     ];
+
+    /**
+     * A chapter's leadership team, as in BNI. Any of them can run the weekly
+     * roll call; the Secretary/Treasurer is the one who usually does.
+     */
+    public const LEADERSHIP_ROLES = [
+        'president' => 'President',
+        'vice_president' => 'Vice President',
+        'secretary' => 'Secretary/Treasurer',
+    ];
+
+    public function isLeader(): bool
+    {
+        return $this->leadership_role !== null;
+    }
 
     protected function casts(): array
     {

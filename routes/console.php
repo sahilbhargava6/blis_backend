@@ -83,6 +83,14 @@ Artisan::command('blis:demo-chapters {--remove : Delete the demo chapters and th
 
         // Six weeks of meetings and some referrals, only the first time round.
         $seats = $chapter->members()->orderBy('id')->get()->values();
+
+        // First three seats form the leadership team, unless one is already set.
+        if ($seats->count() >= 3 && ! $chapter->members()->whereNotNull('leadership_role')->exists()) {
+            foreach (array_keys(\App\Models\ChapterMember::LEADERSHIP_ROLES) as $r => $role) {
+                $seats[$r]->update(['leadership_role' => $role]);
+            }
+        }
+
         if ($seats->count() < 2 || $chapter->meetings()->exists()) {
             continue;
         }

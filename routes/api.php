@@ -58,12 +58,19 @@ Route::prefix('v1')->group(function () {
             Route::post('/chapters/{id}/referrals', [AdminChapterActivityController::class, 'storeReferral']);
             Route::patch('/chapters/{id}/referrals/{referralId}', [AdminChapterActivityController::class, 'updateReferral']);
             Route::delete('/chapters/{id}/referrals/{referralId}', [AdminChapterActivityController::class, 'destroyReferral']);
+            Route::patch('/chapters/{id}/members/{memberId}/leadership', [AdminChapterActivityController::class, 'assignRole']);
         });
 
         // My chapter seats (any signed-in user whose phone joined a chapter)
         Route::get('/my/chapters', [MyChapterController::class, 'index']);
         Route::post('/my/chapters/{chapterId}/referrals', [MyChapterController::class, 'storeReferral'])->middleware('throttle:30,1');
         Route::patch('/my/referrals/{referralId}', [MyChapterController::class, 'updateReferral']);
+
+        // Chapter leadership team (President, VP, Secretary/Treasurer) runs its own roll call
+        Route::get('/my/chapters/{chapterId}/manage', [MyChapterController::class, 'manage']);
+        Route::post('/my/chapters/{chapterId}/meetings', [MyChapterController::class, 'saveMeeting']);
+        Route::get('/my/chapters/{chapterId}/meetings/{meetingId}', [MyChapterController::class, 'meeting']);
+        Route::delete('/my/chapters/{chapterId}/meetings/{meetingId}', [MyChapterController::class, 'destroyMeeting']);
 
         // Leader Role Protected Endpoints
         Route::middleware('role:leader')->prefix('leader')->group(function () {

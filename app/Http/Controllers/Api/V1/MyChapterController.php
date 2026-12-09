@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ManagesChapterMeetings;
 use App\Http\Controllers\Controller;
 use App\Models\ChapterMeeting;
 use App\Models\ChapterMember;
@@ -18,6 +19,8 @@ use Illuminate\Validation\Rule;
  */
 class MyChapterController extends Controller
 {
+    use ManagesChapterMeetings;
+
     private function seats(Request $request): Collection
     {
         $phone = ChapterMember::normalizePhone((string) $request->user()->phone);
@@ -44,7 +47,13 @@ class MyChapterController extends Controller
 
             return [
                 'chapter' => $chapter->toPublicArray(),
-                'me' => ['id' => $me->id, 'name' => $me->name, 'business_name' => $me->business_name, 'joined_at' => $me->created_at?->toIso8601String()],
+                'me' => ['id' => $me->id, 'name' => $me->name, 'business_name' => $me->business_name, 'leadership_role' => $me->leadership_role, 'joined_at' => $me->created_at?->toIso8601String()],
+                // Leadership team in BNI order: President, Vice President, Secretary/Treasurer.
+                'leadership' => collect(array_keys(ChapterMember::LEADERSHIP_ROLES))
+                    ->map(fn ($role) => $mates->firstWhere('leadership_role', $role))
+                    ->filter()
+                    ->values()
+                    ->map(fn ($m) => ['id' => $m->id, 'name' => $m->name, 'business_name' => $m->business_name, 'role' => $m->leadership_role]),
                 'stats' => $stats,
                 'members' => $mates->reject(fn ($m) => $m->id === $me->id)->values()->map(fn ($m) => [
                     'id' => $m->id,
@@ -121,5 +130,56 @@ class MyChapterController extends Controller
             'message' => 'Referral updated.',
             'referral' => $referral->load('fromMember', 'toMember')->toApiArray(),
         ]);
+    }
+
+    /**
+     * My seat in this chapter, if I am on its leadership team.
+     */
+    private function leaderSeat(Request $request, $chapterId): ?ChapterMember
+    {
+        $seat = $this->seats($request)->firstWhere('chapter_id', (int) $chapterId);
+
+        return $seat?->isLeader() ? $seat : null;
+    }
+
+    private function notALeader()
+    {
+        return response()->json(['message' => "Only this chapter's leadership team can manage its meetings."], 403);
+    }
+
+    /**
+     * The chapter roster with attendance stats and meetings, for its leadership team.
+     */
+    public function manage(Request $request, $chapterId)
+    {
+        $seat = $this->leaderSeat($request, $chapterId);
+        if (! $seat) {
+            return $this->notALeader();
+        }
+
+        return response()->json($this->activityPayload($seat->chapter, withReferrals: false) + [
+            'my_role' => $seat->leadership_role,
+        ]);
+    }
+
+    public function meeting(Request $request, $chapterId, $meetingId)
+    {
+        $seat = $this->leaderSeat($request, $chapterId);
+
+        return $seat ? $this->meetingDetail($seat->chapter, $meetingId) : $this->notALeader();
+    }
+
+    public function saveMeeting(Request $request, $chapterId)
+    {
+        $seat = $this->leaderSeat($request, $chapterId);
+
+        return $seat ? $this->storeMeeting($request, $seat->chapter) : $this->notALeader();
+    }
+
+    public function destroyMeeting(Request $request, $chapterId, $meetingId)
+    {
+        $seat = $this->leaderSeat($request, $chapterId);
+
+        return $seat ? $this->deleteMeeting($seat->chapter, $meetingId) : $this->notALeader();
     }
 }

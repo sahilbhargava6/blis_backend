@@ -2,12 +2,11 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ManagesChapterMeetings;
 use App\Http\Controllers\Controller;
 use App\Models\Chapter;
-use App\Models\ChapterAttendance;
-use App\Models\ChapterMeeting;
+use App\Models\ChapterMember;
 use App\Models\ChapterReferral;
-use App\Support\ChapterActivity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -15,35 +14,17 @@ use Illuminate\Validation\Rule;
 
 /**
  * Admin side of chapter activity: weekly meetings with a roll call,
- * and the referrals members pass to each other.
+ * the referrals members pass to each other, and the leadership team.
  */
 class AdminChapterActivityController extends Controller
 {
+    use ManagesChapterMeetings;
     /**
      * Everything the chapter page needs in one call.
      */
     public function show($id)
     {
-        $chapter = Chapter::withCount('members')->findOrFail($id);
-        $members = $chapter->members()->orderBy('name')->get();
-        $stats = ChapterActivity::memberStats($chapter, $members);
-
-        return response()->json([
-            'chapter' => $chapter->toPublicArray(),
-            'members' => $members->map(fn ($m) => [
-                'id' => $m->id,
-                'name' => $m->name,
-                'phone' => $m->phone,
-                'age' => $m->age,
-                'business_name' => $m->business_name,
-                'business_type' => $m->business_type,
-                'created_at' => $m->created_at?->toIso8601String(),
-                'stats' => $stats[$m->id],
-            ]),
-            'meetings' => ChapterActivity::meetings($chapter),
-            'referrals' => ChapterActivity::referrals($chapter),
-            'totals' => ChapterActivity::totals($chapter),
-        ]);
+        return response()->json($this->activityPayload(Chapter::findOrFail($id), withReferrals: true));
     }
 
     /**
@@ -51,74 +32,52 @@ class AdminChapterActivityController extends Controller
      */
     public function meeting($id, $meetingId)
     {
-        $meeting = ChapterMeeting::where('chapter_id', $id)->findOrFail($meetingId);
-
-        return response()->json([
-            'meeting' => [
-                'id' => $meeting->id,
-                'held_on' => $meeting->held_on->toDateString(),
-                'notes' => $meeting->notes,
-                'attendance' => $meeting->attendances()->pluck('status', 'chapter_member_id'),
-            ],
-        ]);
+        return $this->meetingDetail(Chapter::findOrFail($id), $meetingId);
     }
 
-    /**
-     * Record a meeting (or update the one already recorded on that date).
-     * Members left out of the roll call simply have nothing recorded.
-     */
     public function saveMeeting(Request $request, $id)
     {
-        $chapter = Chapter::findOrFail($id);
-
-        $validator = Validator::make($request->all(), [
-            // "Tomorrow" because the server runs on UTC while India/Japan are already on the next day.
-            'held_on' => 'required|date_format:Y-m-d|before_or_equal:tomorrow',
-            'notes' => 'nullable|string|max:500',
-            'attendance' => 'required|array|min:1',
-            'attendance.*.member_id' => [
-                'required', 'integer', 'distinct',
-                Rule::exists('chapter_members', 'id')->where('chapter_id', $chapter->id),
-            ],
-            'attendance.*.status' => ['required', Rule::in(ChapterAttendance::STATUSES)],
-        ], [
-            'held_on.before_or_equal' => 'You can only record a meeting that has already happened.',
-            'attendance.required' => 'Mark at least one member before saving.',
-            'attendance.*.member_id.exists' => 'One of the people in the roll call is not in this chapter.',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
-        }
-
-        $data = $validator->validated();
-
-        [$meeting, $isNew] = DB::transaction(function () use ($chapter, $data) {
-            $meeting = ChapterMeeting::firstOrNew(['chapter_id' => $chapter->id, 'held_on' => $data['held_on']]);
-            $isNew = ! $meeting->exists;
-            $meeting->notes = $data['notes'] ?? null;
-            $meeting->save();
-
-            $meeting->attendances()->delete();
-            $meeting->attendances()->createMany(array_map(fn ($row) => [
-                'chapter_member_id' => $row['member_id'],
-                'status' => $row['status'],
-            ], $data['attendance']));
-
-            return [$meeting, $isNew];
-        });
-
-        return response()->json([
-            'message' => $isNew ? 'Meeting recorded.' : 'Meeting updated.',
-            'meeting_id' => $meeting->id,
-        ], $isNew ? 201 : 200);
+        return $this->storeMeeting($request, Chapter::findOrFail($id));
     }
 
     public function destroyMeeting($id, $meetingId)
     {
-        ChapterMeeting::where('chapter_id', $id)->findOrFail($meetingId)->delete();
+        return $this->deleteMeeting(Chapter::findOrFail($id), $meetingId);
+    }
 
-        return response()->json(['message' => 'Meeting deleted.']);
+    /**
+     * Give a member a leadership role, or take it away (role = null).
+     * Each role has one holder, so giving it to someone moves it from whoever had it.
+     */
+    public function assignRole(Request $request, $id, $memberId)
+    {
+        $chapter = Chapter::findOrFail($id);
+        $member = ChapterMember::where('chapter_id', $chapter->id)->findOrFail($memberId);
+
+        $validator = Validator::make($request->all(), [
+            'role' => ['present', 'nullable', Rule::in(array_keys(ChapterMember::LEADERSHIP_ROLES))],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+        $role = $request->input('role');
+
+        $previous = DB::transaction(function () use ($chapter, $member, $role) {
+            Chapter::whereKey($chapter->id)->lockForUpdate()->first();
+            $previous = $role
+                ? ChapterMember::where('chapter_id', $chapter->id)->where('leadership_role', $role)->whereKeyNot($member->id)->first()
+                : null;
+            $previous?->update(['leadership_role' => null]);
+            $member->update(['leadership_role' => $role]);
+
+            return $previous;
+        });
+
+        $message = $role
+            ? "{$member->name} is now ".ChapterMember::LEADERSHIP_ROLES[$role].($previous ? " (taking over from {$previous->name})." : '.')
+            : "{$member->name} no longer has a leadership role.";
+
+        return response()->json(['message' => $message]);
     }
 
     /**
